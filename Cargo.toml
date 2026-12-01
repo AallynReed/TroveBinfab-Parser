@@ -11,7 +11,7 @@ authors = ["Aallyn"]
 
 [workspace.dependencies]
 trove-binfab = { path = "crates/trove-binfab", version = "0.1.0" }
-flate2 = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rustc-hash = "2"
 stacker = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
