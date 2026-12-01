@@ -12,11 +12,15 @@
 //! ```
 
 pub mod archive;
+pub mod build;
+pub mod encode;
 mod error;
 pub mod json;
 pub mod schema;
 pub mod wire;
 
+pub use build::{from_json, from_yaml};
+pub use encode::encode;
 pub use error::Error;
 pub use json::{Options, to_json};
 

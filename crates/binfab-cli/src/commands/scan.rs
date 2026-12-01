@@ -1,13 +1,15 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use trove_binfab::{Options, parse, to_json};
+use trove_binfab::{Options, encode, from_json, parse, to_json};
 
 use crate::args::Args;
 
 pub fn run(args: &Args) -> Result<(), String> {
     let dir = args.arg(0, "folder")?;
     let (mut files, mut failed, mut named, mut total) = (0u64, 0u64, 0u64, 0u64);
+    let (mut exact, mut inexact) = (0u64, 0u64);
+    let mut via_json = [(0u64, 0u64); 2];
     let mut stack = vec![PathBuf::from(dir)];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).map_err(|e| format!("{}: {e}", d.display()))?.flatten() {
@@ -23,7 +25,36 @@ pub fn run(args: &Args) -> Result<(), String> {
             let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
             match parse(&bytes) {
                 Ok(b) => {
-                    let v = to_json(&b, &Options { named: true, path: Some(p.to_string_lossy().into_owned()) });
+                    if args.roundtrip {
+                        if encode(&b) == bytes {
+                            exact += 1;
+                        } else {
+                            inexact += 1;
+                            if inexact <= 20 {
+                                eprintln!("{}: re-encoding differs", p.display());
+                            }
+                        }
+                    }
+                    let path = p.to_string_lossy().into_owned();
+                    if args.roundtrip {
+                        for (i, named) in [false, true].into_iter().enumerate() {
+                            let j = to_json(&b, &Options { named, path: Some(path.clone()) });
+                            let same = from_json(&j, Some(&path), true).is_ok_and(|(r, _)| encode(&r) == bytes);
+                            if same {
+                                via_json[i].0 += 1;
+                            } else {
+                                via_json[i].1 += 1;
+                                if via_json[i].1 <= 20 {
+                                    eprintln!(
+                                        "{}: {} JSON does not rebuild the same bytes",
+                                        p.display(),
+                                        if named { "named" } else { "raw" }
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    let v = to_json(&b, &Options { named: true, path: Some(path) });
                     count(&v, &mut named, &mut total);
                 }
                 Err(err) => {
@@ -34,6 +65,11 @@ pub fn run(args: &Args) -> Result<(), String> {
         }
     }
     println!("{files} files, {failed} failed; {named} of {total} field values carry a name");
+    if args.roundtrip {
+        println!("re-encoded byte-identical: {exact}, different: {inexact}");
+        println!("raw JSON -> binfab identical: {}, different: {}", via_json[0].0, via_json[0].1);
+        println!("named JSON -> binfab identical: {}, different: {}", via_json[1].0, via_json[1].1);
+    }
     Ok(())
 }
 

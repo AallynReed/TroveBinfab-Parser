@@ -13,7 +13,7 @@ Every field starts with a key, a **zigzag-encoded** varint `k`:
 |---|---|
 | `0x00` | zigzag varint |
 | `0x01` | unsigned varint |
-| `0x02` | float32 |
+| `0x02` | float32 (a colour is one float32 whose bits are `r<<24 \| g<<16 \| b<<8 \| a`) |
 | `0x03` | 8 bytes: a double or an int64 (the wire does not say which) |
 | `0x04` | varint length + UTF-8 bytes |
 | `0x06` | packed: a key whose index is the count and whose wt is the element type (a vector3 is three float32) |
@@ -39,7 +39,25 @@ An array is a header key (element count, element wt) followed by zigzag varint64
 - `slot << 3 | 0`: create the slot with no value (a default element; read back as `null`)
 - `4`: end of the array
 
-Maps use the same operation codes with the key in place of the slot. Objects nested in arrays and maps are written as above. This create/set/end shape is the same one the game uses to send state changes, which is why an empty list still compiles to one created-but-empty slot.
+Every array opens with a reset op (`slot 0, op 0`) before its values, and the header count is the number of values; an empty array is the header, the reset op and the end op. Maps use the same scheme with the key in place of the slot: a reset op (op 0), then each entry with op 1 and its object; bigmaps and stringmaps write the op as a byte followed by the key. This create/set/end shape is the one the game also uses to send state changes.
+
+## Which wire type a field uses
+
+The wire type follows the property type the game declares:
+
+| Property type | Written as |
+|---|---|
+| bool, enum, int | `0x00` zigzag varint |
+| uint | `0x01` unsigned varint |
+| float, color | `0x02` float32 |
+| double, int64, uint64 | `0x03` 8 bytes |
+| string | `0x04` |
+| formatstring | `0x1f` array of strings |
+| vector2, vector3, quaternion | `0x06` packed float32 |
+| coordinate, intpair | `0x06` packed zigzag ints |
+| object / objectarray | `0x17` / `0x1f` of `0x17` |
+| map, bigmap, stringmap | `0x27`, `0x37`, `0x3f` |
+| custom | `0x2f` |
 
 ## Entity prefabs
 

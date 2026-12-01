@@ -5,6 +5,9 @@ pub struct Args {
     pub compact: bool,
     pub json: bool,
     pub all: bool,
+    pub roundtrip: bool,
+    pub strict: bool,
+    pub out: Option<String>,
     pub path: Option<String>,
     pub positional: Vec<String>,
 }
@@ -19,6 +22,9 @@ impl Args {
                 "--compact" => a.compact = true,
                 "--json" => a.json = true,
                 "--all" => a.all = true,
+                "--roundtrip" => a.roundtrip = true,
+                "--strict" => a.strict = true,
+                "-o" | "--out" => a.out = it.next().cloned(),
                 "--path" => a.path = it.next().cloned(),
                 _ => a.positional.push(arg.clone()),
             }

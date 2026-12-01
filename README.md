@@ -1,6 +1,6 @@
 # TroveBinfab-Parser
 
-Read Trove's `.binfab` game files as plain, readable JSON — with real component, field and enum names instead of bare numbers.
+Read Trove's `.binfab` game files as plain, readable JSON with real component, field and enum names instead of bare numbers, and write them back.
 
 ```text
 $ binfab dump prefabs/collections/pet/boot_basic.binfab
@@ -20,13 +20,14 @@ $ binfab dump prefabs/collections/pet/boot_basic.binfab
 }
 ```
 
-Every prefab in the live PC client (43,155 files) parses, and around 42% of all field values come out named.
+Every prefab in the live PC client (43,155 files) parses, around 42% of all field values come out named, and every file writes back byte for byte.
 
 ## What it does
 
 - **Reads every binfab**: entity prefabs (pets, mounts, abilities, NPCs, blocks, …) and data tables (recipes, skins, meta, PvP, fishing, …).
 - **Names what it can**: 216 component names, about 2,240 field names, 250 enums with about 1,520 value names, and 81 data-table classes. Unknown fields stay as `section.index`, so nothing is lost.
 - **Handles polymorphic objects**: where one field holds different classes by type (leaderboard kinds, requirements, …), each type gets its own names.
+- **Writes binfabs**: from a prefab source (YAML) or from `binfab dump` JSON you edited. See [docs/ENCODING.md](docs/ENCODING.md).
 - **Opens game archives directly**: list, print or extract entries from a `.tfi`/`.tfa` archive folder without unpacking it first.
 - **Works as a library or a command-line tool.**
 
@@ -45,7 +46,8 @@ binfab cat <archive-dir> <entry> [--raw] [--compact]
 binfab extract <archive-dir> <out-dir> [filter] [--json] [--raw]
 binfab schema <component name|component id|class name>
 binfab schema --all
-binfab scan <folder>
+binfab scan <folder> [--roundtrip]
+binfab encode <source.yaml|file.json|-> -o <out.binfab> [--path prefabs/...] [--strict]
 ```
 
 | Command | Does |
@@ -55,7 +57,8 @@ binfab scan <folder>
 | `cat` | Prints one archive entry as JSON. |
 | `extract` | Writes archive entries to a folder; `--json` writes them parsed. |
 | `schema` | Shows every field the name table knows for a component or class, e.g. `binfab schema mountInteractable`. |
-| `scan` | Parses every binfab under a folder and reports failures and how much got named. |
+| `scan` | Parses every binfab under a folder and reports failures and how much got named; `--roundtrip` also checks each one writes back unchanged. |
+| `encode` | Builds a `.binfab` from a prefab source or `dump` JSON. Unknown names are listed and skipped (`--strict` refuses them). |
 
 Data tables have no type tag in the file, so their class comes from the file's path. `dump` uses the path you give it; pass `--path prefabs/recipes/x.binfab` when reading from stdin or a renamed file.
 
@@ -70,13 +73,18 @@ trove-binfab = { git = "https://github.com/AallynReed/TroveBinfab-Parser" }
 let bytes = std::fs::read("prefabs/collections/mount/raptor.binfab")?;
 let prefab = trove_binfab::parse(&bytes)?;
 let json = trove_binfab::to_json(&prefab, &trove_binfab::Options::named("prefabs/collections/mount/raptor.binfab"));
+
+// ...and back: edit the JSON, then
+let (rebuilt, report) = trove_binfab::from_json(&json, Some("prefabs/collections/mount/raptor.binfab"), false)?;
+std::fs::write("raptor.binfab", trove_binfab::encode(&rebuilt))?;
 ```
 
-`trove_binfab::wire` exposes the raw reading (sections, fields, arrays, maps), `trove_binfab::schema` the name table, and `trove_binfab::archive` the `.tfi`/`.tfa` reader.
+`trove_binfab::wire` exposes the raw reading (sections, fields, arrays, maps; every wire type, header and op is kept), `trove_binfab::build` the YAML/JSON front end, `trove_binfab::encode` the writer, `trove_binfab::schema` the name table, and `trove_binfab::archive` the `.tfi`/`.tfa` reader.
 
 ## Docs
 
 - [docs/FORMAT.md](docs/FORMAT.md): the binfab wire format.
+- [docs/ENCODING.md](docs/ENCODING.md): writing binfabs, and how exact it is.
 - [docs/NAMES.md](docs/NAMES.md): where the names come from and how far to trust them.
 - [docs/COMPONENTS.md](docs/COMPONENTS.md): every component's fields, types and names.
 

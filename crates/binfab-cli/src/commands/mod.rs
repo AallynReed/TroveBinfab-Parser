@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod dump;
+pub mod encode;
 pub mod scan;
 pub mod schema;
 

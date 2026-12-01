@@ -59,7 +59,7 @@ pub fn to_json(b: &Binfab, opts: &Options) -> Value {
         Binfab::Object(v) => {
             let table = opts.path.as_deref().filter(|_| opts.named).and_then(|p| n.table_for(p));
             let (path, class) = match table {
-                Some((schema, class)) => (format!("S:{schema}"), class),
+                Some((schema, class)) => (table_path(schema, v), class),
                 None => ("S:?".to_owned(), None),
             };
             let mut out = Map::new();
@@ -152,7 +152,7 @@ fn section_raw(sec: &Val, opts: &Options) -> Value {
 fn value(v: &Val, f: &Field<'_>, path: &str, opts: &Options) -> Value {
     let n = names::get();
     match v {
-        Val::Int(i) => {
+        Val::Int(i) | Val::UInt(i) | Val::Long(i) => {
             if opts.named {
                 if f.ty == Some("bool") && (*i == 0 || *i == 1) {
                     return json!(*i == 1);
@@ -163,13 +163,22 @@ fn value(v: &Val, f: &Field<'_>, path: &str, opts: &Options) -> Value {
             }
             num(*i)
         }
-        Val::Float(x) => float(*x),
+        // The shortest decimal that reads back as the same float32.
+        // A colour is one float32 whose bits are r, g, b, a (high byte first).
+        Val::Float(x) if opts.named && f.ty == Some("color") => {
+            json!(x.to_bits().to_be_bytes().iter().map(|b| u32::from(*b)).collect::<Vec<_>>())
+        }
+        // The shortest decimal that reads back as the same float32.
+        Val::Float(x) if !x.is_finite() => json!({ "f32bits": format!("{:08x}", x.to_bits()) }),
+        Val::Float(x) => float(x.to_string().parse().unwrap_or(f64::from(*x))),
+        Val::Double(x) if !x.is_finite() => json!({ "f64bits": format!("{:016x}", x.to_bits()) }),
+        Val::Double(x) => float(*x),
         Val::Str(s) => json!(&**s),
         Val::Bytes(b) => json!({ "bytes": hex(b) }),
         Val::Packed(xs) => Value::Array(xs.iter().map(|x| value(x, &Field::default(), path, opts)).collect()),
         Val::Obj(_) => object(v, f.class, path, opts),
         Val::Sec(_) => section_raw(v, opts),
-        Val::List(c) => {
+        Val::List(c, _) => {
             let elem = Field { class: f.class, enum_name: f.enum_name, ty: None, ..Field::default() };
             let p = format!("{path}[]");
             Value::Array(
@@ -179,16 +188,36 @@ fn value(v: &Val, f: &Field<'_>, path: &str, opts: &Options) -> Value {
                     .collect(),
             )
         }
-        Val::Map(c) => {
+        Val::Map(c, _) => {
+            let elem = Field { class: f.class, ..Field::default() };
+            let p = format!("{path}{{}}");
             let mut out = Map::new();
             for (k, x) in wire::map_items(c) {
                 let key = match k {
                     wire::MapKey::Int(i) => i.to_string(),
                     wire::MapKey::Str(s) => s.to_string(),
                 };
-                out.insert(key, x.as_ref().map_or(Value::Null, |x| value(x, &Field::default(), path, opts)));
+                out.insert(key, x.as_ref().map_or(Value::Null, |x| value(x, &elem, &p, opts)));
             }
             Value::Object(out)
         }
     }
+}
+
+/// A data table's path key; tables whose layout depends on their root `type`
+/// (`0.0`, e.g. block template lists) are named per type.
+pub fn table_path(schema: &str, root: &Val) -> String {
+    let base = format!("S:{schema}");
+    if let Val::Obj(chain) = root
+        && let Some(first) = wire::obj_sections(chain).first()
+        && let Val::Sec(c) = &**first
+        && let Some((_, v)) = wire::section_ops(c).into_iter().find(|(i, _)| *i == 0)
+        && let Val::Int(t) | Val::UInt(t) = &*v
+    {
+        let typed = format!("{base}#type={t}");
+        if names::get().has_path(&typed) {
+            return typed;
+        }
+    }
+    base
 }

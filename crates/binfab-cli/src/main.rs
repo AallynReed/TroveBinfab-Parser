@@ -12,7 +12,8 @@ USAGE:
   binfab extract <archive-dir> <out-dir> [filter] [--json] [--raw]
   binfab schema <component name|component id|class name>
   binfab schema --all
-  binfab scan <folder>
+  binfab scan <folder> [--roundtrip]
+  binfab encode <source.yaml|file.json|-> -o <out.binfab> [--path prefabs/...] [--strict]
 
 COMMANDS:
   dump      parse one file and print it as JSON (named by default)
@@ -21,6 +22,8 @@ COMMANDS:
   extract   write archive entries to <out-dir> (as JSON with --json)
   schema    list the fields the name table knows for a component or class
   scan      parse every .binfab under a folder; report failures and name coverage
+            (--roundtrip also re-encodes each file and checks the bytes match)
+  encode    build a .binfab from a prefab source (YAML) or from `dump` JSON (named or --raw)
 
 OPTIONS:
   --raw       keep section.index keys and plain enum numbers
@@ -28,6 +31,8 @@ OPTIONS:
   --json      (extract) write parsed JSON instead of the raw bytes
   --path      the file's client path, used to name data tables (recipes, skins, ...)
   --all       (schema) every component, as Markdown
+  -o          (encode) output file
+  --strict    (encode) fail on names the schema does not know instead of skipping them
 ";
 
 fn main() -> ExitCode {
@@ -44,6 +49,7 @@ fn main() -> ExitCode {
         "extract" => commands::archive::extract(&args),
         "schema" => commands::schema::run(&args),
         "scan" => commands::scan::run(&args),
+        "encode" => commands::encode::run(&args),
         "-h" | "--help" | "help" => {
             print!("{HELP}");
             Ok(())

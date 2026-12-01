@@ -5,14 +5,20 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value};
 
 static RAW: &str = include_str!("../data/names.json");
+static WIRE: &str = include_str!("../data/wire.json");
 
 pub struct Names {
     root: Value,
+    /// Observed wire types for fields the exe leaves untyped, and array element types (`pos[]`).
+    wire: Value,
 }
 
 pub fn get() -> &'static Names {
     static N: OnceLock<Names> = OnceLock::new();
-    N.get_or_init(|| Names { root: serde_json::from_str(RAW).expect("data/names.json is valid JSON") })
+    N.get_or_init(|| Names {
+        root: serde_json::from_str(RAW).expect("data/names.json is valid JSON"),
+        wire: serde_json::from_str(WIRE).expect("data/wire.json is valid JSON"),
+    })
 }
 
 /// What the table knows about one field.
@@ -24,6 +30,10 @@ pub struct Field<'a> {
     /// Class id of a nested object (or of array elements).
     pub class: Option<&'a str>,
     pub inferred: bool,
+    /// Element type of an array field.
+    pub elem: Option<&'a str>,
+    /// Element wire type an array field's header declares (needed for empty arrays).
+    pub elem_wt: Option<i128>,
 }
 
 impl Names {
@@ -93,6 +103,19 @@ impl Names {
     pub fn field(&self, class: Option<&str>, path: &str, pos: &str) -> Field<'_> {
         let mut f =
             class.and_then(|c| self.obj("classes")?.get(c)?.get("fields")?.get(pos)).map(field).unwrap_or_default();
+        let hint = |p: &str| self.wire.get(path)?.get(p)?.as_str();
+        if f.ty.is_none() {
+            f.ty = hint(pos);
+        }
+        if f.enum_name.is_none() {
+            // Enum value names learned for this one field (the exe has no table for it).
+            let enums = self.obj("enums");
+            let local =
+                |owner: &str| enums.and_then(|e| e.get_key_value(&format!("{owner}.{pos}"))).map(|(k, _)| k.as_str());
+            f.enum_name = class.and_then(local).or_else(|| local(path));
+        }
+        f.elem = hint(&format!("{pos}[]"));
+        f.elem_wt = hint(&format!("{pos}[]wt")).and_then(|w| w.parse().ok());
         if f.name.is_none()
             && let Some(p) = self.obj("paths").and_then(|p| p.get(path)).and_then(|p| p.get(pos))
         {
@@ -101,6 +124,70 @@ impl Names {
             f.inferred = g.inferred;
         }
         f
+    }
+
+    /// The `section.index` a named field sits at (class first, then the path table).
+    pub fn position(&self, class: Option<&str>, path: &str, name: &str) -> Option<String> {
+        let find = |m: Option<&Map<String, Value>>| {
+            m?.iter().find(|(_, f)| f.get("name").and_then(Value::as_str) == Some(name)).map(|(p, _)| p.clone())
+        };
+        let by_class =
+            class.and_then(|c| self.obj("classes")?.get(c)?.get("fields")?.as_object().map(|m| find(Some(m))));
+        by_class.flatten().or_else(|| find(self.obj("paths").and_then(|p| p.get(path)).and_then(Value::as_object)))
+    }
+
+    /// The type the exe declares for a field, ignoring the observed-wire hints.
+    pub fn declared_type(&self, class: Option<&str>, pos: &str) -> Option<&str> {
+        self.obj("classes")?.get(class?)?.get("fields")?.get(pos)?.get("type")?.as_str()
+    }
+
+    /// How many sections objects at `path` were seen with in the client.
+    pub fn path_sections(&self, path: &str) -> Option<usize> {
+        self.wire.get(path)?.get("#")?.as_str()?.parse().ok()
+    }
+
+    /// How many class sections an object of `class` has.
+    pub fn class_sections(&self, class: &str) -> Option<usize> {
+        self.obj("classes")?.get(class)?.get("sections")?.as_u64().map(|n| n as usize)
+    }
+
+    /// An enum value by name (case-insensitive). A field-local table (learned values only)
+    /// falls back to the exe enum that agrees with every value it knows.
+    pub fn enum_by_name(&self, enum_name: &str, name: &str) -> Option<i128> {
+        self.enum_exact(enum_name, name).or_else(|| {
+            let local = self.obj("enums")?.get(enum_name)?.as_object()?;
+            if !enum_name.contains('.') || local.is_empty() {
+                return None;
+            }
+            let fits = |table: &Map<String, Value>| local.iter().all(|(v, n)| table.get(v) == Some(n));
+            let mut hits =
+                self.obj("enums")?.iter().filter(|(k, t)| !k.contains('.') && t.as_object().is_some_and(fits));
+            let (first, _) = hits.next()?;
+            if hits.next().is_some() {
+                return None;
+            }
+            self.enum_exact(first, name)
+        })
+    }
+
+    fn enum_exact(&self, enum_name: &str, name: &str) -> Option<i128> {
+        self.obj("enums")?
+            .get(enum_name)?
+            .as_object()?
+            .iter()
+            .find(|(_, v)| v.as_str().is_some_and(|v| v.eq_ignore_ascii_case(name)))?
+            .0
+            .parse()
+            .ok()
+    }
+
+    pub fn entity_type_id(&self, name: &str) -> Option<i128> {
+        self.obj("entity_types")?.iter().find(|(_, v)| v.as_str() == Some(name))?.0.parse().ok()
+    }
+
+    /// Whether the path table names anything under `path`.
+    pub fn has_path(&self, path: &str) -> bool {
+        self.obj("paths").is_some_and(|p| p.contains_key(path))
     }
 
     pub fn enum_value(&self, enum_name: &str, v: i128) -> Option<&str> {
@@ -138,6 +225,8 @@ fn field(v: &Value) -> Field<'_> {
         enum_name: v.get("enum").and_then(Value::as_str),
         class: v.get("class").and_then(Value::as_str),
         inferred: v.get("confidence").is_some(),
+        elem: None,
+        elem_wt: None,
     }
 }
 

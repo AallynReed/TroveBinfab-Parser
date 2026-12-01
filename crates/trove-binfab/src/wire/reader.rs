@@ -32,8 +32,16 @@ pub type V = Rc<Val>;
 /// Containers keep the search's shared chain and are only laid out by the
 /// accessors below, once a reading has won.
 pub enum Val {
+    /// wt 0: zigzag varint.
     Int(i128),
-    Float(f64),
+    /// wt 1: unsigned varint.
+    UInt(i128),
+    /// wt 3 holding an integer (int64 / uint64).
+    Long(i128),
+    /// wt 2: float32, bit-exact (NaN payloads included).
+    Float(f32),
+    /// wt 3 holding a double.
+    Double(f64),
     Str(Rc<str>),
     Bytes(Rc<[u8]>),
     Packed(Vec<Val>),
@@ -41,10 +49,24 @@ pub enum Val {
     Sec(Chain<i128, V>),
     /// Sections, root class first (see `obj_sections`).
     Obj(Chain<(), V>),
-    /// Array slots (see `list_values`).
-    List(Chain<i128, Option<V>>),
-    /// Map entries (see `map_items`).
-    Map(Chain<MapKey, Option<V>>),
+    /// Array slots (see `list_values`, `list_ops`) and the array header.
+    List(Chain<i128, Option<V>>, ListHead),
+    /// Map entries with their op codes (see `map_items`, `map_ops`) and the map header.
+    Map(Chain<(MapKey, u8), Option<V>>, MapHead),
+}
+
+/// An array header: element wire type and declared value count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListHead {
+    pub wt: i128,
+    pub count: i128,
+}
+
+/// A map header: map kind (`0x27` map, `0x37` bigmap, `0x3f` stringmap) and the header key's index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapHead {
+    pub kind: i128,
+    pub count: i128,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -82,6 +104,13 @@ pub struct Link<K, T> {
 
 pub type Chain<K, T> = Option<Rc<Link<K, T>>>;
 
+impl<K, T> Link<K, T> {
+    /// A link on top of `parent` (chains are built back to front: the last link is the newest).
+    pub fn new(parent: Chain<K, T>, key: K, val: T) -> Self {
+        Link { parent, key, val }
+    }
+}
+
 fn push<K, T>(parent: &Chain<K, T>, key: K, val: T) -> Chain<K, T> {
     Some(Rc::new(Link { parent: parent.clone(), key, val }))
 }
@@ -113,26 +142,51 @@ pub fn section_fields(chain: &Chain<i128, V>) -> Vec<(i128, Vec<V>)> {
     out
 }
 
+/// Every field of a section in write order, repeats included.
+pub fn section_ops(chain: &Chain<i128, V>) -> Vec<(i128, V)> {
+    unchain(chain)
+}
+
 pub fn obj_sections(chain: &Chain<(), V>) -> Vec<V> {
     unchain(chain).into_iter().map(|(_, s)| s).collect()
 }
 
-/// Array values ordered by slot.
+/// Array values ordered by slot. Arrays open with a reset op (slot 0, no value),
+/// which is not an element and is left out here.
 pub fn list_values(chain: &Chain<i128, Option<V>>) -> Vec<Option<V>> {
-    let mut items = slots(chain);
+    let mut ops = unchain(chain);
+    if matches!(ops.first(), Some((0, None))) {
+        ops.remove(0);
+    }
+    let mut items = slots(ops);
     items.sort_by_key(|(k, _)| *k);
     items.into_iter().map(|(_, v)| v).collect()
 }
 
-pub fn map_items(chain: &Chain<MapKey, Option<V>>) -> Vec<(MapKey, Option<V>)> {
-    slots(chain)
+/// Every array operation in write order: `(slot, Some(value))` sets, `(slot, None)` creates.
+pub fn list_ops(chain: &Chain<i128, Option<V>>) -> Vec<(i128, Option<V>)> {
+    unchain(chain)
+}
+
+/// Map entries in write order; the opening reset op (op 0, no value) is left out.
+pub fn map_items(chain: &Chain<(MapKey, u8), Option<V>>) -> Vec<(MapKey, Option<V>)> {
+    let mut ops = unchain(chain);
+    if matches!(ops.first(), Some(((_, 0), None))) {
+        ops.remove(0);
+    }
+    slots(ops.into_iter().map(|((k, _), v)| (k, v)).collect())
+}
+
+/// Every map operation in write order: key, op code, value (`None` for creates).
+pub fn map_ops(chain: &Chain<(MapKey, u8), Option<V>>) -> Vec<(MapKey, u8, Option<V>)> {
+    unchain(chain).into_iter().map(|((k, op), v)| (k, op, v)).collect()
 }
 
 /// Write order kept; a created-empty slot never overwrites a value.
-fn slots<K: Clone + Eq + Hash>(chain: &Chain<K, Option<V>>) -> Vec<(K, Option<V>)> {
+fn slots<K: Clone + Eq + Hash>(items: Vec<(K, Option<V>)>) -> Vec<(K, Option<V>)> {
     let mut out: Vec<(K, Option<V>)> = Vec::new();
     let mut at: HashMap<K, usize> = HashMap::new();
-    for (k, v) in unchain(chain) {
+    for (k, v) in items {
         match at.entry(k.clone()) {
             Entry::Occupied(e) => {
                 if v.is_some() {
@@ -154,14 +208,6 @@ fn garbled(text: &str) -> bool {
 
 fn decode_str(b: &[u8]) -> Rc<str> {
     Rc::from(String::from_utf8_lossy(b).as_ref())
-}
-
-/// `round(x, 6)`: correctly rounded, ties to even, back to the nearest double.
-fn round6(x: f64) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    format!("{x:.6}").parse().unwrap_or(x)
 }
 
 /// (end offset, section count; 0 outside `objn`) -> (value, cost), insertion-ordered.
@@ -290,18 +336,18 @@ impl<'a> Reader<'a> {
     fn scalar(&self, p: usize, wt: i128) -> R<(Val, usize)> {
         match wt {
             0 => self.zz(p, 35).map(|(v, q)| (Val::Int(v), q)),
-            1 => self.uvar(p, 35).map(|(v, q)| (Val::Int(v), q)),
+            1 => self.uvar(p, 35).map(|(v, q)| (Val::UInt(v), q)),
             2 => {
                 let b = self.take(p, 4)?;
                 let f = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                Ok((Val::Float(round6(f64::from(f))), p + 4))
+                Ok((Val::Float(f), p + 4))
             }
             3 => {
                 let b: [u8; 8] = self.take(p, 8)?.try_into().map_err(|_| Fail::Wire)?;
                 if matches!(b[7], 0 | 0xFF) && matches!(b[6], 0 | 0xFF) {
-                    Ok((Val::Int(i128::from(i64::from_le_bytes(b))), p + 8))
+                    Ok((Val::Long(i128::from(i64::from_le_bytes(b))), p + 8))
                 } else {
-                    Ok((Val::Float(f64::from_le_bytes(b)), p + 8))
+                    Ok((Val::Double(f64::from_le_bytes(b)), p + 8))
                 }
             }
             4 => {
@@ -435,7 +481,7 @@ impl<'a> Reader<'a> {
             if op == 4 {
                 out.push(Y::Done(
                     (rr, 0),
-                    Rc::new(Val::List(chain.clone())),
+                    Rc::new(Val::List(chain.clone(), ListHead { wt: ewt, count })),
                     COUNT_PENALTY * (count - written).abs() as f64,
                 ));
                 return Ok(());
@@ -460,11 +506,12 @@ impl<'a> Reader<'a> {
     }
 
     fn build_map(&mut self, p: usize, kind: i128) -> R<Ends> {
-        let (_, vwt, q) = self.key(p)?;
+        let (hidx, vwt, q) = self.key(p)?;
         if vwt != OBJ {
             return Err(Fail::Wire);
         }
-        search::<usize, Chain<MapKey, Option<V>>>(self, q, None, |r, &pos, chain, out| {
+        let head = MapHead { kind, count: hidx };
+        search::<usize, Chain<(MapKey, u8), Option<V>>>(self, q, None, |r, &pos, chain, out| {
             let read = |r: &Reader| -> R<(i128, MapKey, usize)> {
                 if kind == MAP {
                     let (k, rr) = r.zz(pos, 70)?;
@@ -485,11 +532,11 @@ impl<'a> Reader<'a> {
                 Err(e) => return Err(e),
             };
             if op == 4 {
-                out.push(Y::Done((rr, 0), Rc::new(Val::Map(chain.clone())), 0.0));
+                out.push(Y::Done((rr, 0), Rc::new(Val::Map(chain.clone(), head)), 0.0));
                 return Ok(());
             }
             if op == 0 || op == 3 {
-                out.push(Y::Next(rr, push(chain, mk, None), 0.0));
+                out.push(Y::Next(rr, push(chain, (mk, op as u8), None), 0.0));
                 return Ok(());
             }
             if op != 1 && op != 2 {
@@ -501,7 +548,7 @@ impl<'a> Reader<'a> {
                 Err(e) => return Err(e),
             };
             for (end, v, c) in alts.iter() {
-                out.push(Y::Next(end.0, push(chain, mk.clone(), Some(v.clone())), *c));
+                out.push(Y::Next(end.0, push(chain, (mk.clone(), op as u8), Some(v.clone())), *c));
             }
             Ok(())
         })
@@ -607,13 +654,7 @@ mod tests {
         assert_eq!(secs.len(), 1);
         let Val::Sec(sec) = &*secs[0] else { panic!() };
         let fields = section_fields(sec);
-        assert!(matches!(*fields[0].1[0], Val::Int(42)));
+        assert!(matches!(*fields[0].1[0], Val::UInt(42)));
         assert!(matches!(&*fields[1].1[0], Val::Str(s) if &**s == "hi"));
-    }
-
-    #[test]
-    fn round6_rounds_like_decimal() {
-        assert_eq!(round6(0.1f32 as f64), 0.1);
-        assert_eq!(round6(-1e-9), -0.0);
     }
 }
