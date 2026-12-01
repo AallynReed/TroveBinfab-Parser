@@ -1,0 +1,17 @@
+[package]
+name = "trove-binfab"
+description = "Reader for Trove .binfab prefabs and .tfi/.tfa archives, with component, field and enum names"
+readme = "../../README.md"
+keywords = ["trove", "binfab", "prefab", "parser", "gamedata"]
+categories = ["parser-implementations", "game-development"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+flate2.workspace = true
+rustc-hash.workspace = true
+stacker.workspace = true
+serde_json.workspace = true

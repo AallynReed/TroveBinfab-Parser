@@ -1,0 +1,60 @@
+mod args;
+mod commands;
+
+use std::process::ExitCode;
+
+pub const HELP: &str = "binfab - read Trove .binfab prefabs
+
+USAGE:
+  binfab dump <file.binfab|-> [--raw] [--compact] [--path prefabs/...]
+  binfab ls <archive-dir> [filter]
+  binfab cat <archive-dir> <entry> [--raw] [--compact]
+  binfab extract <archive-dir> <out-dir> [filter] [--json] [--raw]
+  binfab schema <component name|component id|class name>
+  binfab schema --all
+  binfab scan <folder>
+
+COMMANDS:
+  dump      parse one file and print it as JSON (named by default)
+  ls        list the entries of an archive folder (the one holding index.tfi)
+  cat       print one archive entry as JSON
+  extract   write archive entries to <out-dir> (as JSON with --json)
+  schema    list the fields the name table knows for a component or class
+  scan      parse every .binfab under a folder; report failures and name coverage
+
+OPTIONS:
+  --raw       keep section.index keys and plain enum numbers
+  --compact   one-line JSON
+  --json      (extract) write parsed JSON instead of the raw bytes
+  --path      the file's client path, used to name data tables (recipes, skins, ...)
+  --all       (schema) every component, as Markdown
+";
+
+fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let Some((cmd, rest)) = argv.split_first() else {
+        eprint!("{HELP}");
+        return ExitCode::FAILURE;
+    };
+    let args = args::Args::parse(rest);
+    let result = match cmd.as_str() {
+        "dump" => commands::dump::run(&args),
+        "ls" => commands::archive::ls(&args),
+        "cat" => commands::archive::cat(&args),
+        "extract" => commands::archive::extract(&args),
+        "schema" => commands::schema::run(&args),
+        "scan" => commands::scan::run(&args),
+        "-h" | "--help" | "help" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        other => Err(format!("unknown command {other}\n\n{HELP}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "binfab-cli"
+description = "Command-line tool for reading Trove .binfab prefabs and .tfi/.tfa archives"
+readme = "../../README.md"
+keywords = ["trove", "binfab", "prefab", "cli"]
+categories = ["command-line-utilities", "game-development"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "binfab"
+path = "src/main.rs"
+
+[dependencies]
+trove-binfab.workspace = true
+serde_json.workspace = true
