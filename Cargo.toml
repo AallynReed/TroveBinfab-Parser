@@ -3,14 +3,14 @@ resolver = "3"
 members = ["crates/trove-binfab", "crates/binfab-cli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-2.0-or-later"
 repository = "https://github.com/AallynReed/TroveBinfab-Parser"
 authors = ["Aallyn"]
 
 [workspace.dependencies]
-trove-binfab = { path = "crates/trove-binfab", version = "0.1.0" }
+trove-binfab = { path = "crates/trove-binfab", version = "0.1.1" }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rustc-hash = "2"
 stacker = "0.1"

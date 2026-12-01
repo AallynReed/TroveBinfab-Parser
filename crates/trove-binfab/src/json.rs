@@ -96,6 +96,7 @@ fn object(v: &Val, class: Option<&str>, path: &str, opts: &Options) -> Value {
         return Value::Array(secs.iter().map(|s| section_raw(s, opts)).collect());
     }
     let n = names::get();
+    let tag = holder_tag(&secs);
     let mut out = Map::new();
     for (s, sec) in secs.iter().enumerate() {
         let Val::Sec(c) = &**sec else { continue };
@@ -106,7 +107,10 @@ fn object(v: &Val, class: Option<&str>, path: &str, opts: &Options) -> Value {
             if out.contains_key(&key) {
                 key = format!("{key}@{pos}");
             }
-            let child = format!("{path}/{pos}");
+            let child = match &tag {
+                Some(t) if pos == "0.1" => format!("{path}/{pos}@{t}"),
+                _ => format!("{path}/{pos}"),
+            };
             let val = if vals.len() == 1 {
                 value(&vals[0], &f, &child, opts)
             } else {
@@ -116,6 +120,18 @@ fn object(v: &Val, class: Option<&str>, path: &str, opts: &Options) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// A polymorphic holder keeps its type name at `0.0` and the held object at `0.1`;
+/// the held object's fields depend on that type, so its path carries `@<type>`.
+pub fn holder_tag(secs: &[wire::V]) -> Option<String> {
+    let Val::Sec(c) = &**secs.first()? else { return None };
+    let fields = wire::section_fields(c);
+    let ty = fields.iter().find(|(i, _)| *i == 0).and_then(|(_, v)| match &*v[0] {
+        Val::Str(s) if !s.is_empty() => Some(s.to_string()),
+        _ => None,
+    })?;
+    fields.iter().any(|(i, v)| *i == 1 && matches!(&*v[0], Val::Obj(_))).then_some(ty)
 }
 
 fn section_raw(sec: &Val, opts: &Options) -> Value {

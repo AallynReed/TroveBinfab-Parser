@@ -25,7 +25,8 @@ Every prefab in the live PC client (43,155 files) parses, and around 42% of all 
 ## What it does
 
 - **Reads every binfab**: entity prefabs (pets, mounts, abilities, NPCs, blocks, …) and data tables (recipes, skins, meta, PvP, fishing, …).
-- **Names what it can**: 216 component names, about 1,990 field names, 220 enums with 1,470 value names, and 81 data-table classes. Unknown fields stay as `section.index`, so nothing is lost.
+- **Names what it can**: 216 component names, about 2,240 field names, 250 enums with about 1,520 value names, and 81 data-table classes. Unknown fields stay as `section.index`, so nothing is lost.
+- **Handles polymorphic objects**: where one field holds different classes by type (leaderboard kinds, requirements, …), each type gets its own names.
 - **Opens game archives directly**: list, print or extract entries from a `.tfi`/`.tfa` archive folder without unpacking it first.
 - **Works as a library or a command-line tool.**
 
