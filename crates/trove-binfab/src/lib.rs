@@ -16,6 +16,7 @@ pub mod build;
 pub mod encode;
 mod error;
 pub mod json;
+pub mod prefab;
 pub mod schema;
 pub mod wire;
 
@@ -23,6 +24,7 @@ pub use build::{from_json, from_yaml};
 pub use encode::encode;
 pub use error::Error;
 pub use json::{Options, to_json};
+pub use prefab::to_prefab;
 
 /// A parsed `.binfab`.
 pub enum Binfab {

@@ -17,6 +17,10 @@ binfab encode boot_basic.prefab -o boot_basic.binfab --path prefabs/collections/
 
 `--path` is the file's client path. Data tables need it to find their class when the source has no `schema:` line; by default the output path is used. Names the table doesn't know (editor-only or server-only fields, typos) are skipped and listed on stderr. `--strict` turns them into errors.
 
+## Reading a binfab as a prefab source
+
+`binfab dump --prefab` (`trove_binfab::to_prefab`) prints a binfab the way the game's sources are written: entities as `type:` plus one map per component, data tables as `schema:` plus their fields. Fields the name table doesn't know keep their `section.index` key. Over the 42,828 prefabs of the live PC client, reading that YAML back rebuilds the same named content for 41,986 (98.0%), and the same bytes for 41,403 (96.7%).
+
 ## How exact it is
 
 Measured over the 43,155 prefabs of the live PC client:

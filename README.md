@@ -27,6 +27,7 @@ Every prefab in the live PC client (43,155 files) parses, around 42% of all fiel
 - **Reads every binfab**: entity prefabs (pets, mounts, abilities, NPCs, blocks, …) and data tables (recipes, skins, meta, PvP, fishing, …).
 - **Names what it can**: 216 component names, about 2,240 field names, 250 enums with about 1,520 value names, and 81 data-table classes. Unknown fields stay as `section.index`, so nothing is lost.
 - **Handles polymorphic objects**: where one field holds different classes by type (leaderboard kinds, requirements, …), each type gets its own names.
+- **Reads binfabs back as prefab sources**: `binfab dump --prefab` (or `trove_binfab::to_prefab`) prints the YAML the game compiles from, which `encode` reads again.
 - **Writes binfabs**: from a prefab source (YAML) or from `binfab dump` JSON you edited. See [docs/ENCODING.md](docs/ENCODING.md).
 - **Opens game archives directly**: list, print or extract entries from a `.tfi`/`.tfa` archive folder without unpacking it first.
 - **Works as a library or a command-line tool.**
@@ -40,7 +41,7 @@ cargo install --git https://github.com/AallynReed/TroveBinfab-Parser binfab-cli
 ## Command line
 
 ```text
-binfab dump <file.binfab|-> [--raw] [--compact] [--path prefabs/...]
+binfab dump <file.binfab|-> [--raw] [--compact] [--prefab] [--path prefabs/...]
 binfab ls <archive-dir> [filter]
 binfab cat <archive-dir> <entry> [--raw] [--compact]
 binfab extract <archive-dir> <out-dir> [filter] [--json] [--raw]
@@ -52,7 +53,7 @@ binfab encode <source.yaml|file.json|-> -o <out.binfab> [--path prefabs/...] [--
 
 | Command | Does |
 |---|---|
-| `dump` | Prints one file as JSON. `--raw` keeps `section.index` keys and plain numbers. |
+| `dump` | Prints one file as JSON. `--raw` keeps `section.index` keys and plain numbers; `--prefab` prints it as a prefab source (YAML) instead. |
 | `ls` | Lists an archive folder (the one with `index.tfi`). |
 | `cat` | Prints one archive entry as JSON. |
 | `extract` | Writes archive entries to a folder; `--json` writes them parsed. |

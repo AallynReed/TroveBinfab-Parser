@@ -6,9 +6,9 @@ use std::process::ExitCode;
 pub const HELP: &str = "binfab - read Trove .binfab prefabs
 
 USAGE:
-  binfab dump <file.binfab|-> [--raw] [--compact] [--path prefabs/...]
+  binfab dump <file.binfab|-> [--raw] [--compact] [--prefab] [--path prefabs/...]
   binfab ls <archive-dir> [filter]
-  binfab cat <archive-dir> <entry> [--raw] [--compact]
+  binfab cat <archive-dir> <entry> [--raw] [--compact] [--prefab]
   binfab extract <archive-dir> <out-dir> [filter] [--json] [--raw]
   binfab schema <component name|component id|class name>
   binfab schema --all
@@ -28,6 +28,7 @@ COMMANDS:
 OPTIONS:
   --raw       keep section.index keys and plain enum numbers
   --compact   one-line JSON
+  --prefab    (dump, cat) print the file as a prefab source (YAML) instead of JSON
   --json      (extract) write parsed JSON instead of the raw bytes
   --path      the file's client path, used to name data tables (recipes, skins, ...)
   --all       (schema) every component, as Markdown
