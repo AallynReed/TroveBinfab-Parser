@@ -23,3 +23,4 @@ The binfab format carries numbers only, and the game client does not ship field 
 - Fields that no source ever lists (server-only data, fields newer than the sources, fields always left at their default) stay unnamed and print as `section.index`.
 - Polymorphic holders are named per location and held type, not per class.
 - "(inferred)" names are positional and slightly less certain than value-confirmed ones.
+- Language files (`languages/<lang>/*.binfab`) have no shipped source. They are named from the client's class (`LocaleResources` of `LocString` entries) and from what every entry holds: `strings`, `key`, `text`, all marked inferred. The third entry field is always empty and stays `0.3`.

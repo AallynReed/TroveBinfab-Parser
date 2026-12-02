@@ -150,6 +150,18 @@ fn scalar(s: &str) -> String {
     if special { quote(s) } else { s.to_owned() }
 }
 
+/// Double-quoted, escaping the line breaks YAML reads that JSON leaves bare (NEL, LS, PS)
+/// and the C1 controls YAML doesn't allow raw.
 fn quote(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_default()
+    let json = serde_json::to_string(s).unwrap_or_default();
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        match c {
+            '\u{80}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
