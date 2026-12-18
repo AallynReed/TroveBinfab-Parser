@@ -11,6 +11,7 @@
 //! println!("{}", serde_json::to_string_pretty(&json).unwrap());
 //! ```
 
+#[cfg(feature = "archive")]
 pub mod archive;
 pub mod build;
 pub mod encode;

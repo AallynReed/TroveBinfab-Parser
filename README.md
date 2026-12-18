@@ -70,6 +70,8 @@ Data tables have no type tag in the file, so their class comes from the file's p
 trove-binfab = { git = "https://github.com/AallynReed/TroveBinfab-Parser" }
 ```
 
+The archive reader is the default `archive` feature; `default-features = false` leaves it and `flate2` out.
+
 ```rust
 let bytes = std::fs::read("prefabs/collections/mount/raptor.binfab")?;
 let prefab = trove_binfab::parse(&bytes)?;

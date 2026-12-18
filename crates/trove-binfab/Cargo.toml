@@ -10,8 +10,12 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+default = ["archive"]
+archive = ["dep:flate2"]
+
 [dependencies]
-flate2.workspace = true
+flate2 = { workspace = true, optional = true }
 rustc-hash.workspace = true
 stacker.workspace = true
 serde_json.workspace = true
