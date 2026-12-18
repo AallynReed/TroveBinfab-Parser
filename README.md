@@ -91,4 +91,4 @@ std::fs::write("raptor.binfab", trove_binfab::encode(&rebuilt))?;
 
 ## License
 
-GPL-2.0-or-later. Trove and its game files belong to their owners; this repository contains no game files.
+MIT. Trove and its game files belong to their owners; this repository contains no game files.
