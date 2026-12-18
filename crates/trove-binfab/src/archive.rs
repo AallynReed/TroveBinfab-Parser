@@ -3,7 +3,6 @@
 
 use std::{
     collections::HashMap,
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -53,6 +52,28 @@ pub fn parse_index(data: &[u8]) -> Option<Vec<Entry>> {
     Some(out)
 }
 
+/// Inflates a whole `.tfa`. Live archives end on a sync flush with no final block, so
+/// running out of input counts as the end.
+pub fn inflate(raw: &[u8]) -> std::io::Result<Vec<u8>> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    let mut d = Decompress::new(true);
+    let mut out = Vec::with_capacity(raw.len().saturating_mul(4).max(4096));
+    loop {
+        if out.len() == out.capacity() {
+            out.reserve(out.capacity());
+        }
+        let before = (d.total_in(), out.len());
+        let rest = &raw[(d.total_in() as usize).min(raw.len())..];
+        let status = d.decompress_vec(rest, &mut out, FlushDecompress::None).map_err(std::io::Error::other)?;
+        if status == Status::StreamEnd || (d.total_in() as usize >= raw.len() && out.len() < out.capacity()) {
+            return Ok(out);
+        }
+        if (d.total_in(), out.len()) == before {
+            return Err(std::io::Error::other("archive stopped inflating before its end"));
+        }
+    }
+}
+
 /// One archive directory (the folder holding `index.tfi`).
 pub struct Archive {
     dir: PathBuf,
@@ -72,9 +93,7 @@ impl Archive {
     pub fn read(&mut self, e: &Entry) -> std::io::Result<Vec<u8>> {
         if !self.inflated.contains_key(&e.archive) {
             let raw = std::fs::read(self.dir.join(format!("archive{}.tfa", e.archive)))?;
-            let mut out = Vec::new();
-            flate2::read::ZlibDecoder::new(&raw[..]).read_to_end(&mut out)?;
-            self.inflated.insert(e.archive, out);
+            self.inflated.insert(e.archive, inflate(&raw)?);
         }
         let data = &self.inflated[&e.archive];
         let (start, end) = (e.offset as usize, e.offset as usize + e.size as usize);
