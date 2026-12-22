@@ -58,7 +58,9 @@ fn main() {
             }
         }
     }
-    println!("{total} parsed ({unreadable} unreadable); YAML rebuild errors {yaml_err}; byte-identical {identical}; same named JSON {same_json}");
+    println!(
+        "{total} parsed ({unreadable} unreadable); YAML rebuild errors {yaml_err}; byte-identical {identical}; same named JSON {same_json}"
+    );
     for f in fails {
         println!("  {f}");
     }

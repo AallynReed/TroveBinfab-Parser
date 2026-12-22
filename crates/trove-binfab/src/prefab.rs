@@ -115,7 +115,13 @@ fn inline(v: &Value) -> String {
 
 fn float_text(f: f64) -> String {
     if !f.is_finite() {
-        return if f.is_nan() { ".nan".into() } else if f > 0.0 { ".inf".into() } else { "-.inf".into() };
+        return if f.is_nan() {
+            ".nan".into()
+        } else if f > 0.0 {
+            ".inf".into()
+        } else {
+            "-.inf".into()
+        };
     }
     if f != 0.0 && !(1e-4..1e15).contains(&f.abs()) {
         return format!("{f:e}");
@@ -127,7 +133,10 @@ fn float_text(f: f64) -> String {
 }
 
 fn key_text(k: &str) -> String {
-    if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.chars().next().unwrap().is_ascii_digit() {
+    if !k.is_empty()
+        && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !k.chars().next().unwrap().is_ascii_digit()
+    {
         k.to_owned()
     } else {
         quote(k)
@@ -143,7 +152,10 @@ fn scalar(s: &str) -> String {
         || s.contains(" #")
         || s.ends_with(':')
         || s.chars().any(|c| c.is_control())
-        || matches!(s.to_ascii_lowercase().as_str(), "true" | "false" | "null" | "~" | "yes" | "no" | "on" | "off" | "y" | "n")
+        || matches!(
+            s.to_ascii_lowercase().as_str(),
+            "true" | "false" | "null" | "~" | "yes" | "no" | "on" | "off" | "y" | "n"
+        )
         || s.parse::<f64>().is_ok()
         || s.starts_with("0x")
         || s.starts_with('.');
